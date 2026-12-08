@@ -112,7 +112,7 @@ with gr.Blocks(title="RAG Explorer") as demo:
         with gr.Column():
             files = gr.File(label="1. Upload documents (PDF, TXT, MD)", file_count="multiple",
                             file_types=[".pdf", ".txt", ".md"])
-            with gr.Accordion("Advanced settings (optional)", open=False):
+            with gr.Accordion("Advanced settings", open=False):
                 chunk_size = gr.Slider(50, 500, value=150, step=10, label="Chunk size (words) - rebuild after changing")
                 overlap = gr.Slider(0, 100, value=20, step=5, label="Chunk overlap (words) - rebuild after changing")
                 top_k = gr.Slider(1, 10, value=3, step=1, label="Chunks to retrieve (top-k)")
