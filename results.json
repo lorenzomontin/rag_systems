@@ -1,0 +1,82 @@
+[
+  {
+    "timestamp": "2026-12-08T13:54:11.569786+00:00",
+    "config": "chunk-size=150,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=llama3.2:3b",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.5964590964590964
+  },
+  {
+    "timestamp": "2026-12-09T13:20:12.095195+00:00",
+    "config": "chunk-size=100,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.6135531135531136
+  },
+  {
+    "timestamp": "2026-12-09T13:20:25.671368+00:00",
+    "config": "chunk-size=150,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.5964590964590964
+  },
+  {
+    "timestamp": "2026-12-09T13:20:37.769453+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.6564102564102564
+  },
+  {
+    "timestamp": "2026-12-09T13:30:21.003519+00:00",
+    "config": "chunk-size=200,overlap=0,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.38461538461538464,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.579059829059829
+  },
+  {
+    "timestamp": "2026-12-09T13:30:34.023935+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.6564102564102564
+  },
+  {
+    "timestamp": "2026-12-09T13:30:47.106204+00:00",
+    "config": "chunk-size=200,overlap=50,top-k=3,embedder=all-MiniLM-L6-v2,llm=off",
+    "questions": 13,
+    "hit@1": 0.38461538461538464,
+    "hit@3": 0.7692307692307693,
+    "mrr": 0.5836385836385836
+  },
+  {
+    "timestamp": "2026-12-09T13:33:18.786081+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=BAAI/bge-small-en-v1.5,llm=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.6153846153846154,
+    "mrr": 0.5405982905982906
+  },
+  {
+    "timestamp": "2026-12-09T18:28:43.956532+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=thenlper/gte-small,llm=off",
+    "questions": 13,
+    "hit@1": 0.5384615384615384,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.6217948717948718
+  },
+  {
+    "timestamp": "2026-12-09T21:10:27.418997+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,llm=llama3.2:3b",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.6564102564102564
+  }
+]
