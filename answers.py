@@ -26,6 +26,7 @@ Examples:
     python answers.py --docs thesis.pdf --eval thesis_rag_eval.csv
     python answers.py --docs thesis.pdf --eval thesis_rag_eval.csv --no-llm
     python answers.py --docs thesis.pdf --eval thesis_rag_eval.csv --chunk-size 200 --top-k 4
+    python answers.py --docs thesis.pdf --eval thesis_rag_eval.csv --retriever hybrid --no-llm
 
 Requirements: pypdf, sentence-transformers, numpy, requests. Ollama with
 `llama3.2:3b` pulled, unless you pass --no-llm (retrieval-only, fast).
@@ -33,6 +34,7 @@ Requirements: pypdf, sentence-transformers, numpy, requests. Ollama with
 import argparse
 import csv
 import json
+import math
 import re
 import sys
 from collections import defaultdict
@@ -86,6 +88,9 @@ def chunk_text(text, size, overlap):
         piece = words[i:i + int(size)]
         if piece:
             chunks.append(" ".join(piece))
+    for i, text in enumerate(chunks[:5]):
+        print(f"\n--- CHUNK {i} ---")
+        print(text)
     return chunks
 
 
@@ -117,11 +122,71 @@ def build_index(paths, size, overlap, embedder):
     return chunks, vectors, chunks_norm
 
 
-def retrieve(question, vectors, embedder, k):
-    """Indices of the k chunks with the highest cosine similarity."""
-    q_vec = embedder.encode([question], normalize_embeddings=True)[0]
+def retrieve(question, vectors, embedder, k, prefix=""):
+    """Indices of the k chunks with the highest cosine similarity.
+    `prefix` is prepended to the QUESTION before embedding (never to the
+    documents): bge-style models are trained to expect a query instruction
+    such as 'Represent this sentence for searching relevant passages: '."""
+    q_vec = embedder.encode([prefix + question], normalize_embeddings=True)[0]
     scores = vectors @ q_vec
     return np.argsort(-scores)[:k]
+
+
+# ---------- BM25 (lexical) retrieval ----------
+BM25_K1 = 1.5   # term-frequency saturation: the 10th repetition adds little
+BM25_B = 0.75   # length normalization: long chunks don't win by being long
+
+
+def bm25_tokenize(text):
+    """Lowercase word tokens, digits kept: '93,239' and 'CatBoost' both match."""
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def build_bm25(chunks):
+    """Pure-python BM25 index over all chunks: tokenized documents, inverse
+    document frequencies, and average document length. No extra dependency."""
+    doc_tokens = [bm25_tokenize(t) for _, t in chunks]
+    df = {}
+    for tokens in doc_tokens:
+        for term in set(tokens):
+            df[term] = df.get(term, 0) + 1
+    n_docs = len(doc_tokens)
+    idf = {t: math.log((n_docs - d + 0.5) / (d + 0.5) + 1.0) for t, d in df.items()}
+    avgdl = sum(len(t) for t in doc_tokens) / max(len(doc_tokens), 1)
+    return doc_tokens, idf, avgdl
+
+
+def retrieve_bm25(question, bm25_index, k):
+    """Indices of the k chunks with the highest BM25 score for the question.
+    BM25 rewards exact term matches, especially rare ones: '77,863',
+    'CatBoost', 'langdetect'. It cannot bridge vocabulary differences, which
+    is exactly what the dense retriever is good at."""
+    doc_tokens, idf, avgdl = bm25_index
+    q_terms = bm25_tokenize(question)
+    scores = []
+    for tokens in doc_tokens:
+        score, dl = 0.0, len(tokens)
+        for term in q_terms:
+            if term not in idf:
+                continue
+            tf = tokens.count(term)
+            score += idf[term] * tf * (BM25_K1 + 1) / (
+                tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
+        scores.append(score)
+    return np.argsort(-np.array(scores))[:k]
+
+
+def fuse_ranks(dense_order, bm25_order, k, rrf_k=60):
+    """Reciprocal Rank Fusion: score(chunk) = sum of 1/(60 + rank) across both
+    retrievers. Merges two ranked lists without comparing raw scores (BM25
+    and cosine live on different scales). One retriever being very sure beats
+    two being lukewarm."""
+    fused = defaultdict(float)
+    for order in (dense_order, bm25_order):
+        for rank, i in enumerate(order, start=1):
+            fused[i] += 1.0 / (rrf_k + rank)
+    best = sorted(fused.items(), key=lambda item: -item[1])
+    return [i for i, _ in best[:k]]
 
 
 # ---------- Gold matching ----------
@@ -151,10 +216,10 @@ def anchor_in(anchor, chunk_norm):
     return re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", chunk_norm) is not None
 
 
-def rank_of_gold(question, gold, chunks_norm, vectors, embedder, depth=10):
-    """Rank (1-based) of the first top-`depth` chunk containing the gold
-    signal, or None. `gold` is a snippet string or a list of anchors."""
-    order = retrieve(question, vectors, embedder, depth)
+def rank_of_gold(order, gold, chunks_norm):
+    """Rank (1-based) of the first chunk in `order` (a retriever's ranked
+    chunk indices) containing the gold signal, or None. `gold` is a snippet
+    string or a list of anchors."""
     for rank, i in enumerate(order, start=1):
         if isinstance(gold, str):  # verbatim snippet: exact match
             if normalize(gold) in chunks_norm[i]:
@@ -186,10 +251,15 @@ def make_prompt(question, rows, flag_conflicts=False):
     context = "\n\n".join(
         f"[{rank + 1}] (source: {source}) {text}" for rank, (source, text) in enumerate(rows)
     )
+        #"Answer the question using only the context below. "
+        #"If the context does not contain the answer, say you don't know.""
     instructions = (
         "Answer the question using only the context below. "
-        "If the context does not contain the answer, say you don't know."
+        "Quote numbers exactly as they appear in the context, digit for digit. "
+        "If a specific fact is not stated in the context, say 'not stated in the context' for that fact. "
+        "Do not guess. If the context does not contain the answer at all, say you don't know."
     )
+
     if flag_conflicts:
         instructions += (" If different sources give different answers, do not pick one "
                          "silently: mention both answers and name the source of each.")
@@ -251,7 +321,13 @@ def main():
     ap.add_argument("--overlap", type=int, default=20)
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--embedder", default="all-MiniLM-L6-v2")
+    ap.add_argument("--query-prefix", default="",
+                    help="prepended to each question before embedding, e.g. "
+                         "'Represent this sentence for searching relevant passages: ' for bge models")
     ap.add_argument("--llm", default="llama3.2:3b", help="Ollama model for answers")
+    ap.add_argument("--retriever", choices=["dense", "bm25", "hybrid"], default="dense",
+                    help="dense: embeddings only; bm25: lexical only; "
+                         "hybrid: both merged with reciprocal rank fusion")
     ap.add_argument("--no-llm", action="store_true",
                     help="skip generation: retrieval metrics only, no Ollama needed")
     ap.add_argument("--json",
@@ -263,6 +339,18 @@ def main():
     embedder = SentenceTransformer(args.embedder)
     chunks, vectors, chunks_norm = build_index(doc_paths, args.chunk_size, args.overlap, embedder)
     print(f"Indexed {len(chunks)} chunks from {len(doc_paths)} document(s).")
+    bm25_index = build_bm25(chunks)
+    print(f"Retriever: {args.retriever}.")
+
+    def get_order(question, depth=10):
+        """Ranked chunk indices for a question, by the chosen retriever."""
+        dense = retrieve(question, vectors, embedder, depth, args.query_prefix)
+        if args.retriever == "dense":
+            return list(dense)
+        lexical = retrieve_bm25(question, bm25_index, depth)
+        if args.retriever == "bm25":
+            return list(lexical)
+        return fuse_ranks(dense, lexical, depth)
 
     scored, traps, out_rows, llm_unreachable = [], [], [], False
     for idx, row in enumerate(eval_rows, start=1):
@@ -278,14 +366,14 @@ def main():
         if not answerable:
             gold = []
 
+        order = get_order(question)
         rank = None
         if gold:
-            rank = rank_of_gold(question, gold, chunks_norm, vectors, embedder)
+            rank = rank_of_gold(order, gold, chunks_norm)
 
         model_answer = ""
         if not args.no_llm:
-            top = retrieve(question, vectors, embedder, args.top_k)
-            context_rows = [chunks[i] for i in top]
+            context_rows = [chunks[i] for i in order[:args.top_k]]
             answer = call_llm(make_prompt(question, context_rows), args.llm)
             if answer is None:
                 llm_unreachable = True
@@ -333,7 +421,9 @@ def main():
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "config": (f"chunk-size={args.chunk_size},overlap={args.overlap},"
                        f"top-k={args.top_k},embedder={args.embedder},"
-                       f"llm={'off' if args.no_llm else args.llm}"),
+                       f"retriever={args.retriever},"
+                       f"llm={'off' if args.no_llm else args.llm},"
+                       f"prefix={'on' if args.query_prefix else 'off'}"),
             **metrics,
         })
 
