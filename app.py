@@ -75,13 +75,13 @@ def ask(question, state, top_k, use_docs, flag_conflicts=False):
     if not state:
         return "Please upload documents and click 'Build knowledge base' first.", []
 
-    q_vec = embedder.encode([question], normalize_embeddings=True)[0]
+    q_vec = embedder.encode([question], normalize_embeddings=True)[0] # retriever
     scores = state["vectors"] @ q_vec  # cosine similarity (vectors are normalized)
     top = np.argsort(-scores)[: int(top_k)]
 
     rows = [[rank + 1, state["chunks"][i][0], round(float(scores[i]), 3), state["chunks"][i][1]]
             for rank, i in enumerate(top)]
-    context = "\n\n".join(f"[{r[0]}] (source: {r[1]}) {r[3]}" for r in rows)
+    context = "\n\n".join(f"[{r[0]}] (source: {r[1]}) {r[3]}" for r in rows) # prompt construnction 
     instructions = (
         "Answer the question using only the context below. "
         "If the context does not contain the answer, say you don't know."
@@ -91,7 +91,7 @@ def ask(question, state, top_k, use_docs, flag_conflicts=False):
             " If different sources give different answers, do not pick one silently: "
             "mention both answers and name the source of each."
         )
-    prompt = f"{instructions}\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+    prompt = f"{instructions}\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:" # prompt generation
     return call_llm(prompt), rows
 
 
